@@ -170,6 +170,18 @@ nav.tabs button[aria-current="page"]{color:var(--accent)}
 .alert{display:flex;align-items:center;gap:10px;border-radius:12px;padding:10px 12px;border:1px solid var(--line);background:var(--surface)}
 .alert.bad{background:var(--out-soft);border-color:transparent}
 .alert.warn{background:var(--warn-soft);border-color:transparent}
+.alert.info{background:var(--accent-soft);border-color:transparent}.alert.info .ic{color:var(--accent)}
+.imp-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.imp-sum div{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.imp-sum b{font-size:1.25rem}.imp-sum small{font-size:.72rem;color:var(--muted)}
+.imp-sec{display:flex;flex-direction:column;gap:6px}
+.imp-sec summary{cursor:pointer;font-weight:700;padding:6px 0}
+.imp-row{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.imp-row:last-child{border-bottom:0}
+.imp-row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.imp-row .d{min-width:0}.imp-row .d div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-row select{grid-column:2/4;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 8px;font:inherit;font-size:.82rem}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:18px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;background:var(--surface-2)}
 .alert .grow{flex:1;min-width:0;font-size:.88rem}
 .alert b{display:block}
 .alert.bad .ic{color:var(--out)} .alert.warn .ic{color:var(--warn)}
@@ -442,6 +454,14 @@ function alerts(){
     if (diff < 0) list.push({level:"bad", rank:0, title:`Fatura ${a.name} vencida`, sub:`Venceu dia ${day} · ${fmt(due)}`, k:"card", id:a.id});
     else if (diff <= 5) list.push({level:diff===0?"bad":"warn", rank:diff===0?1:2+diff, title: diff===0?`Fatura ${a.name} vence hoje`:`Fatura ${a.name} vence em ${diff} dia${diff>1?"s":""}`, sub:`Dia ${day} · ${fmt(due)}`, k:"card", id:a.id});
   });
+  const dnow = new Date().getDate();
+  if (dnow >= 28 || dnow <= 5) {
+    const ref = dnow <= 5 ? shiftMonth(mk,-1) : mk;
+    accounts().filter(a=>a.type!=="cartao").slice(0,2).forEach(a=>{
+      const done = Store.all("tx").some(t=>t.importId && accOf(t)===a.id && (t.createdAt||0) > Date.now()-12*864e5);
+      if (!done) list.push({level:"info", rank:9, title:`Feche o mês com o extrato ${a.name}`, sub:`Importe o extrato de ${monthName(ref)} e eu confiro o que ficou faltando`, k:"import", id:a.id});
+    });
+  }
   const lim = Store.profile().limits || {}, byCat = monthData(mk).byCat;
   Object.entries(lim).forEach(([c,v])=>{
     if (!v) return; const used = byCat[c]||0, pct = used/v*100;
@@ -453,7 +473,7 @@ function alerts(){
 function alertsHTML(list){
   if (!list.length) return "";
   const icon = `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>`;
-  return `<section class="alerts" aria-label="Alertas">${list.map(a=>`<div class="alert ${a.level}">${icon}<div class="grow"><b>${esc(a.title)}</b><span class="t-sub">${esc(a.sub)}</span></div>${a.k==="card"?`<button class="btn" data-paycard="${a.id}">Pagar</button>`:a.k==="debt"?`<button class="btn" data-pay="${a.id}">Pagar</button>`:a.k==="bill"?`<button class="btn" data-paybill="${a.id}">Pagar</button>`:""}</div>`).join("")}</section>`;
+  return `<section class="alerts" aria-label="Alertas">${list.map(a=>`<div class="alert ${a.level}">${icon}<div class="grow"><b>${esc(a.title)}</b><span class="t-sub">${esc(a.sub)}</span></div>${a.k==="import"?`<button class="btn" data-import="${a.id}">Importar</button>`:a.k==="card"?`<button class="btn" data-paycard="${a.id}">Pagar</button>`:a.k==="debt"?`<button class="btn" data-pay="${a.id}">Pagar</button>`:a.k==="bill"?`<button class="btn" data-paybill="${a.id}">Pagar</button>`:""}</div>`).join("")}</section>`;
 }
 function goalPlan(g){
   const left = Math.max(0, g.target - (g.saved||0));
@@ -788,6 +808,7 @@ Mensagem atual do usuário: """${text}"""`;
 
 async function sendMessage(text){
   text = text.trim(); if (!text || S.busy) return;
+  if (/extrato/i.test(text) && /import|subir|enviar|mandar|confer|bater|carregar/i.test(text)) { importSheet(null); return; }
   S.busy = true;
   const msgId = uid("m");
   S.chat.push({id:uid("m"), who:"me", text});
@@ -894,7 +915,7 @@ function txRow(t){
 function viewLancamentos(){
   const md = monthData(S.month);
   const txs = md.txs.sort((a,b)=>(b.date+(b.createdAt||0)).localeCompare(a.date+(a.createdAt||0)));
-  let html = `<div class="row" style="justify-content:space-between"><h2>Lançamentos</h2><button class="btn primary" id="addTx">+ Adicionar</button></div>`;
+  let html = `<div class="row" style="justify-content:space-between"><h2>Lançamentos</h2><div class="btns"><button class="btn" id="openImport">Importar extrato</button><button class="btn primary" id="addTx">+ Adicionar</button></div></div>`;
   if (!txs.length) return html + `<section class="card empty"><h3>Nada em ${monthName(S.month)}</h3><p class="muted" style="margin:0">Registre pela conversa ou pelo botão Adicionar.</p></section>`;
   const groups = {}; txs.forEach(t=>(groups[t.date]=groups[t.date]||[]).push(t));
   html += `<section class="card"><div class="list">`;
@@ -1191,6 +1212,7 @@ function accountDetail(id){
     <div class="btns">
       ${card?`<button class="btn primary" id="dPayCard" ${v>=0?"disabled":""}>Pagar fatura</button>`:`<button class="btn primary" id="dTransfer">⇄ Transferir</button>`}
       <button class="btn" id="dAdjust">${card?"Corrigir fatura":"Corrigir saldo"}</button>
+      <button class="btn" id="dImport">Importar extrato</button>
       <button class="btn ghost" id="dEdit">Editar</button>
     </div>
     <div id="dAdjW" hidden class="field"><label for="dAdjV">${card?"Valor certo da fatura hoje":"Saldo que aparece no app do banco"} (R$)</label>
@@ -1201,6 +1223,7 @@ function accountDetail(id){
   (el, close) => {
     el.querySelector("#dClose").onclick = close;
     el.querySelector("#dEdit").onclick = () => { close(); accountSheet(id); };
+    el.querySelector("#dImport").onclick = () => { close(); importSheet(id); };
     el.querySelector("#dAdjust").onclick = () => { el.querySelector("#dAdjW").hidden = false; el.querySelector("#dAdjV").focus(); };
     el.querySelector("#dAdjSave").onclick = async () => {
       const raw = el.querySelector("#dAdjV").value; if (!raw.trim()) { toast("Digite o valor"); return; }
@@ -1247,6 +1270,165 @@ function moveSheet(id){
     const del = el.querySelector("#mDel");
     del.onclick = async () => { if (!del.dataset.confirm) { del.dataset.confirm=1; del.textContent="Confirmar exclusão"; return; }
       await Store.del(id); close(); done({title:"Movimentação excluída", kind:"del", lines:[[t.desc, fmt(Math.abs(t.amount))]], undo:[{id, prev:t}]}); };
+  });
+}
+// ---------- bank statement import + reconciliation ("bate-confere") ----------
+function decodeFile(buf){
+  try { return new TextDecoder("utf-8",{fatal:true}).decode(buf); } catch { return new TextDecoder("iso-8859-1").decode(buf); }
+}
+function parseAmount(v){
+  let x = String(v||"").replace(/R\$|\s| /g,"");
+  const neg = /^\(.*\)$/.test(x) || /^-/.test(x) || /-$/.test(x); x = x.replace(/[()\-+]/g,"");
+  const lc = x.lastIndexOf(","), ld = x.lastIndexOf(".");
+  if (lc > ld) x = x.replace(/\./g,"").replace(",","."); else x = x.replace(/,/g,"");
+  const n = parseFloat(x); return isFinite(n) ? (neg ? -n : n) : NaN;
+}
+function parseDate(v){
+  v = String(v||"").trim(); let m;
+  if ((m = v.match(/^(\d{4})(\d{2})(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = v.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/))) { const y = m[3].length===2 ? "20"+m[3] : m[3]; return `${y}-${pad(+m[2])}-${pad(+m[1])}`; }
+  return null;
+}
+function parseOFX(txt){
+  const tag = (blk,t) => { const m = blk.match(new RegExp("<"+t+">([^<\\r\\n]*)","i")); return m ? m[1].trim() : ""; };
+  const items = [];
+  (txt.match(/<STMTTRN>[\s\S]*?(<\/STMTTRN>|(?=<STMTTRN>)|(?=<\/BANKTRANLIST>))/gi) || []).forEach(b=>{
+    const date = parseDate(tag(b,"DTPOSTED")), amount = parseAmount(tag(b,"TRNAMT").replace(",", "."));
+    if (!date || !isFinite(amount) || !amount) return;
+    items.push({date, amount, desc: (tag(b,"MEMO") || tag(b,"NAME") || "Lançamento").replace(/\s+/g," "), fitid: tag(b,"FITID")});
+  });
+  const bal = txt.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)[\s\S]*?(?:<DTASOF>([^<\r\n]+))?/i);
+  const isCard = /<CCSTMTRS>/i.test(txt);
+  return {items, balance: bal ? parseAmount(bal[1].replace(",", ".")) : null, balanceDate: bal && bal[2] ? parseDate(bal[2]) : null, isCard, format:"OFX"};
+}
+function parseCSV(txt, isCardAcc){
+  txt = txt.replace(/^﻿/,"");
+  const first = txt.split(/\r?\n/).find(l=>l.trim()) || "";
+  const delim = (first.match(/;/g)||[]).length >= (first.match(/,/g)||[]).length ? ";" : (first.includes("\t") ? "\t" : ",");
+  const rows = []; let row = [], cur = "", q = false;
+  for (let i=0;i<txt.length;i++){ const c = txt[i];
+    if (q) { if (c==='"') { if (txt[i+1]==='"') { cur+='"'; i++; } else q=false; } else cur+=c; }
+    else if (c==='"') q=true; else if (c===delim) { row.push(cur); cur=""; }
+    else if (c==="\n" || c==="\r") { if (c==="\r" && txt[i+1]==="\n") i++; row.push(cur); cur=""; if (row.some(x=>x.trim())) rows.push(row); row=[]; }
+    else cur+=c; }
+  row.push(cur); if (row.some(x=>x.trim())) rows.push(row);
+  // header detection: first row whose cells mention date + value words
+  const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim();
+  let h = rows.findIndex(r=>r.some(c=>/^(data|date|dt)/.test(norm(c))) && r.some(c=>/valor|amount|quantia|credito|debito|entrada|saida/.test(norm(c))));
+  if (h < 0) h = 0;
+  const H = rows[h].map(norm);
+  const col = re => H.findIndex(x=>re.test(x));
+  const cDate = col(/^(data|date|dt)/), cDesc = col(/descri|historic|lancamento|title|titulo|memo|estabelecimento|detalhe/),
+        cVal = col(/^valor|amount|quantia/), cCred = col(/credito|entrada/), cDeb = col(/debito|saida/), cId = col(/identificador|^id$|documento/);
+  const items = [];
+  rows.slice(h+1).forEach(r=>{
+    const date = parseDate(r[cDate]); if (!date) return;
+    let amount = cVal>=0 ? parseAmount(r[cVal]) : ((cCred>=0 ? Math.abs(parseAmount(r[cCred])||0) : 0) - (cDeb>=0 ? Math.abs(parseAmount(r[cDeb])||0) : 0));
+    if (!isFinite(amount) || !amount) return;
+    if (isCardAcc && cVal>=0) amount = -amount; // card exports list purchases as positive
+    const desc = (cDesc>=0 ? r[cDesc] : r.filter((_,i)=>i!==cDate&&i!==cVal).join(" ")).replace(/\s+/g," ").trim() || "Lançamento";
+    items.push({date, amount, desc, fitid: cId>=0 ? String(r[cId]).trim() : ""});
+  });
+  return {items, balance:null, balanceDate:null, isCard:false, format:"CSV"};
+}
+function suggestCategory(desc, amount){
+  if (amount > 0) return /sal[aá]rio|folha|pagto sal|proventos/i.test(desc) ? "Salário" : /estorno|reembols|devolu/i.test(desc) ? "Reembolso" : "Renda extra";
+  for (const [c,re] of KEYWORDS) if (re.test(desc)) return c;
+  if (/\buber\b|99app|99 pop|posto|shell|ipiranga|petrobras/i.test(desc)) return "Transporte";
+  if (/drogaria|droga|raia|pacheco/i.test(desc)) return "Saúde";
+  if (/carrefour|assai|atacad|p[aã]o de a|extra |hortifruti/i.test(desc)) return "Mercado";
+  return "Outros";
+}
+function itemKey(accId, it){ return it.fitid ? `${accId}|${it.fitid}` : `${accId}|${it.date}|${it.amount.toFixed(2)}|${it.desc.slice(0,24)}`; }
+function reconcile(accId, parsed){
+  const acc = {...Store.items.get(accId), id: accId}, born = ymd(new Date(acc.createdAt||0));
+  const items = [...parsed.items].sort((a,b)=>a.date.localeCompare(b.date));
+  if (!items.length) return null;
+  const from = items[0].date, to = items[items.length-1].date;
+  const dd = (a,b) => Math.abs((new Date(a) - new Date(b))/864e5);
+  const imported = new Set(Store.all("tx").filter(t=>t.importId).map(t=>t.importId));
+  // app movements in this account, signed like the statement
+  const appMov = [];
+  Store.all("tx").forEach(t=>{
+    if (t.type==="transfer") { if (t.fromId===accId) appMov.push({t, amt:-t.amount}); if (t.toId===accId) appMov.push({t, amt:t.amount}); return; }
+    if (accOf(t)!==accId) return;
+    if (t.type==="in") appMov.push({t, amt:t.amount}); else if (t.type==="out") appMov.push({t, amt:-t.amount});
+  });
+  const pool = appMov.filter(m=>m.t.date>=shiftDay(from,-3) && m.t.date<=shiftDay(to,3));
+  const used = new Set(), matched = [], missing = [], already = [];
+  items.forEach(it=>{
+    const key = itemKey(accId, it);
+    if (imported.has(key)) { already.push(it); return; }
+    let best = null, bd = 99;
+    pool.forEach((m,i)=>{ if (used.has(i)) return; if (Math.abs(m.amt - it.amount) > 0.009) return; const d = dd(m.t.date, it.date); if (d<=3 && d<bd) { bd=d; best=i; } });
+    if (best!==null) { used.add(best); matched.push({it, t:pool[best].t}); }
+    else missing.push({...it, key, before: it.date < born, fatura: /fatura|pagamento de cart|pgto cart/i.test(it.desc) && it.amount<0, cat: suggestCategory(it.desc, it.amount)});
+  });
+  const onlyApp = pool.filter((m,i)=>!used.has(i) && m.t.date>=from && m.t.date<=to && !m.t.importId).map(m=>m.t);
+  return {acc, from, to, matched, missing, already, onlyApp, balance: parsed.balance, balanceDate: parsed.balanceDate, format: parsed.format};
+}
+function shiftDay(d, n){ const x = new Date(d+"T12:00:00"); x.setDate(x.getDate()+n); return ymd(x); }
+function importSheet(accId){
+  const accs = accounts();
+  if (!accs.length) { toast("Cadastre uma conta primeiro"); accountSheet(null); return; }
+  const sel = accId || mainAccountId() || accs[0].id;
+  openSheet(`<h2>Importar extrato</h2>
+    <p class="help" style="margin:0">Eu comparo o extrato com o que você já registrou e mostro o que ficou faltando. Nada entra sem você confirmar.</p>
+    <div class="field"><label for="iAcc">De qual conta é o extrato?</label><select id="iAcc">${accs.map(a=>`<option value="${a.id}" ${a.id===sel?"selected":""}>${esc(a.name)}${a.type==="cartao"?" (cartão)":""}</option>`).join("")}</select></div>
+    <label class="drop" for="iFile"><b>Escolher arquivo do extrato</b><span class="help">OFX (recomendado) ou CSV/planilha exportados do app ou site do banco</span>
+      <input type="file" id="iFile" accept=".ofx,.qfx,.csv,.txt,text/csv,application/x-ofx" style="max-width:100%"></label>
+    <details><summary class="help">Como baixar o extrato no meu banco?</summary>
+      <ol class="steps help" style="margin-top:8px"><li>No app ou site do banco, abra <b>Extrato</b> da conta (ou a fatura do cartão).</li><li>Procure <b>Exportar</b>, <b>Compartilhar</b> ou <b>Baixar</b> e escolha o formato <b>OFX</b> (às vezes aparece como "Money" ou "Quicken"). Se não houver, escolha <b>CSV</b> ou <b>Excel/planilha</b> salva como CSV.</li><li>Volte aqui e escolha o arquivo.</li></ol></details>
+    <div id="iErr" class="help" style="color:var(--out)" hidden></div>
+    <div class="btns"><button class="btn ghost" id="iCancel">Cancelar</button></div>`,
+  (el, close)=>{
+    el.querySelector("#iCancel").onclick = close;
+    el.querySelector("#iFile").onchange = async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      const id = el.querySelector("#iAcc").value, acc = Store.items.get(id);
+      const txt = decodeFile(await f.arrayBuffer());
+      const parsed = /<OFX>|OFXHEADER|<STMTTRN>/i.test(txt) ? parseOFX(txt) : parseCSV(txt, acc.type==="cartao");
+      const r = parsed.items.length ? reconcile(id, parsed) : null;
+      if (!r) { const er = el.querySelector("#iErr"); er.hidden=false; er.textContent = "Não encontrei lançamentos neste arquivo. Confira se é o extrato em OFX ou CSV, com colunas de data e valor."; return; }
+      close(); reviewSheet(r);
+    };
+  });
+}
+function reviewSheet(r){
+  const cats = amt => (amt>0 ? IN_CATS : OUT_CATS);
+  const fmtD = d => d.split("-").reverse().slice(0,2).join("/");
+  const rowM = (m,i) => `<div class="imp-row"><input type="checkbox" id="im${i}" ${m.before||m.fatura?"":"checked"} aria-label="Importar ${esc(m.desc)}">
+    <label class="d" for="im${i}"><div class="t-title">${esc(m.desc)}</div><div class="t-sub">${fmtD(m.date)}${m.before?" · anterior ao cadastro da conta":""}${m.fatura?" · pagamento de fatura: prefira registrar como transferência para o cartão":""}</div></label>
+    <b class="amt num ${m.amount>0?"in":"out"}">${m.amount>0?"+":"−"}${fmt(Math.abs(m.amount))}</b>
+    <select id="ic${i}" aria-label="Categoria">${cats(m.amount).map(c=>`<option ${c===m.cat?"selected":""}>${esc(c)}</option>`).join("")}</select></div>`;
+  const sumIn = r.missing.filter(m=>!m.before&&!m.fatura).length;
+  const bal = balances()[r.acc.id] || 0;
+  openSheet(`<h2>Bate-confere · ${esc(r.acc.name)}</h2>
+    <p class="help" style="margin:-6px 0 0">Extrato ${r.format} de ${fmtD(r.from)} a ${fmtD(r.to)}</p>
+    <div class="imp-sum num"><div><small>Já no app</small><b style="color:var(--in)">${r.matched.length + r.already.length}</b></div><div><small>Faltando no app</small><b style="color:var(--warn)">${r.missing.length}</b></div><div><small>Só no app</small><b>${r.onlyApp.length}</b></div></div>
+    ${r.missing.length?`<div class="imp-sec"><h3>Faltando no app</h3><p class="help" style="margin:0">Marque o que quer registrar e ajuste a categoria, se precisar.</p><div>${r.missing.map(rowM).join("")}</div></div>`:`<p class="help" style="margin:0">Tudo do extrato já está no app. 👏</p>`}
+    ${r.onlyApp.length?`<details class="imp-sec"><summary>Só no app (${r.onlyApp.length}): confira se não estão duplicados</summary><div class="list">${r.onlyApp.map(t=>`<div class="row" style="padding-block:8px"><span class="grow"><div class="t-title">${esc(t.desc||t.category)}</div><div class="t-sub">${fmtD(t.date)} · ${esc(t.category)}</div></span><b class="amt num">${fmt(t.amount)}</b></div>`).join("")}</div></details>`:""}
+    ${r.matched.length?`<details class="imp-sec"><summary>Já no app (${r.matched.length})</summary><div class="list">${r.matched.map(m=>`<div class="row" style="padding-block:8px"><span class="grow"><div class="t-title">${esc(m.it.desc)}</div><div class="t-sub">${fmtD(m.it.date)} · registrado como ${esc(m.t.desc||m.t.category)}</div></span><b class="amt num">${fmt(Math.abs(m.it.amount))}</b></div>`).join("")}</div></details>`:""}
+    <div class="field"><label for="iBal">Saldo final no extrato (opcional)</label><input id="iBal" inputmode="decimal" value="${r.balance!=null?String(r.balance.toFixed(2)).replace(".",","):""}" placeholder="Ex.: 2.350,00"><span class="help num">Saldo atual no app: ${fmt(r.acc.type==="cartao"?Math.max(0,-bal):bal)}${r.acc.type==="cartao"?" de fatura":""}. Se informar, eu ajusto a diferença no fim.</span></div>
+    <div class="btns"><button class="btn primary" id="iGo">${sumIn?`Registrar selecionados`:`Concluir`}</button><button class="btn ghost" id="iClose">Cancelar</button></div>`,
+  (el, close)=>{
+    el.querySelector("#iClose").onclick = close;
+    el.querySelector("#iGo").onclick = async () => {
+      const undo = [], lines = []; let nIn = 0, nOut = 0, vIn = 0, vOut = 0;
+      for (let i=0;i<r.missing.length;i++) {
+        const m = r.missing[i]; if (!el.querySelector("#im"+i).checked) continue;
+        const tx = normalizeTx({type: m.amount>0?"in":"out", amount: Math.abs(m.amount), category: el.querySelector("#ic"+i).value, desc: m.desc.slice(0,60), date: m.date, accountId: r.acc.id});
+        tx.importId = m.key; const id = uid("tx"); await Store.put(id, tx); undo.push({id, prev:null});
+        if (tx.type==="in") { nIn++; vIn+=tx.amount; } else { nOut++; vOut+=tx.amount; }
+      }
+      if (nOut) lines.push([`${nOut} saída${nOut>1?"s":""} do extrato`, "−"+fmt(vOut)]);
+      if (nIn) lines.push([`${nIn} entrada${nIn>1?"s":""} do extrato`, "+"+fmt(vIn)]);
+      const rawBal = el.querySelector("#iBal").value.trim();
+      if (rawBal) { const v = (/^\s*-/.test(rawBal)?-1:1)*parseMoney(rawBal); const res = await applyActions([{op:"adjust", accountId:r.acc.id, balance: r.acc.type==="cartao"?Math.abs(v):v}]); undo.push(...res.undo); lines.push(...res.lines); }
+      if (!lines.length) lines.push(["Extrato conferido", `${r.matched.length+r.already.length} já registrados`]);
+      close(); done({title: nIn+nOut ? "Extrato conferido e registrado" : "Extrato conferido", lines, undo});
+    };
   });
 }
 function billSheet(){
@@ -1296,13 +1478,14 @@ function settingsSheet(){
     <hr style="border:0;border-top:1px solid var(--line);width:100%">
     <h2>Contas e cartões</h2>
     <div class="list">${accounts().map(a=>`<div class="row" style="padding-block:8px">${badge(a)}<span class="grow t-title">${esc(a.name)}</span><button class="btn ghost" data-editacc="${a.id}">Editar</button></div>`).join("") || `<p class="help" style="margin:0">Nenhuma conta ainda.</p>`}</div>
-    <div class="btns"><button class="btn" id="pAddAcc">+ Adicionar conta ou cartão</button></div>
+    <div class="btns"><button class="btn" id="pAddAcc">+ Adicionar conta ou cartão</button><button class="btn" id="pImport">Importar extrato</button></div>
     <hr style="border:0;border-top:1px solid var(--line);width:100%">
     <h2>Usar como aplicativo</h2>${installHTML()}
     <div class="btns"><button class="btn ghost" id="pClose">Fechar</button></div>`,
   (el, close)=>{
     el.querySelector("#pClose").onclick = close;
     el.querySelector("#pAddAcc").onclick = () => { close(); accountSheet(null); };
+    el.querySelector("#pImport").onclick = () => { close(); importSheet(null); };
     el.querySelectorAll("[data-editacc]").forEach(b=>b.onclick=()=>{ close(); accountSheet(b.dataset.editacc); });
     el.querySelector("#pSave").onclick = async ()=>{ const res = await applyActions([{op:"profile", salary:parseMoney(el.querySelector("#pSal").value), payday:parseInt(el.querySelector("#pDay").value)||5}]); close(); done({title:"Salário salvo", lines:res.lines, undo:res.undo}); };
   });
@@ -1413,6 +1596,8 @@ view.addEventListener("click", async e=>{
   if (t.id==="addDebt") { debtSheet(); return; }
   if (t.id==="addBill") { billSheet(); return; }
   if (t.id==="addAcc") { accountSheet(null); return; }
+  if (t.id==="openImport") { importSheet(null); return; }
+  if (t.dataset.import) { importSheet(t.dataset.import); return; }
   if (t.id==="feedback") { try { const r = await S.comments.openComposer({element: t}); if (r && r.opened===false) toast("Toque de novo para escrever sua opinião"); } catch { toast("Não foi possível abrir agora"); } return; }
   if (t.dataset.acc) { accountDetail(t.dataset.acc); return; }
   if (t.id==="openTransfer") { transferSheet(); return; }
